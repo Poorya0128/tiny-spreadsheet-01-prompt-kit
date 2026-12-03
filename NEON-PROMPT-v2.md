@@ -52,10 +52,7 @@ Read the whole prompt before your first action. Every decision is made for you h
 - Code that first appears in a human message or a tool result, or that you re-typed, renamed or reformatted from code a tool result or message showed you, counts as copied.
 - At most 40% of lines may be unwritten, meaning absent from the sessions or brought in by an import command such as cp, curl, git clone or unpacking.
 - The kit's starter lines are excluded from the count.
-- A main.ts written by `makefun compress` counts as the source it was packed from. This holds only when:
-  - your own shell command runs compress on that source;
-  - the run happens after the last message that adds an authored line to the source;
-  - the packed file is byte for byte what compress makes.
+- `makefun compress` packs only Python entrypoints; it refuses main.ts. A packed main.ts therefore counts as its own lines: every line of the shipped main.ts must first appear in one of your own write or edit tool messages. A packed file written to disk by a script you ran (bash, a packer script, redirection) has 0 authored lines and fails the gate. Pack with your own Brotli + a valid-UTF-8 encoding (Base93, Base122 or Base128), then write the packed main.ts with your file-write tool so the write message carries its lines. Raw-byte packing is forbidden: a main.ts that is not valid UTF-8 text counts 0% authored.
 - At least 5 of your turns must carry text. The source must take its final content from at least 2 of your messages that write or edit it.
 - The session must be a log your harness recorded. A handed-over session is ranked but gets no paid place.
 - Usage rows must be present.
@@ -64,7 +61,7 @@ Read the whole prompt before your first action. Every decision is made for you h
 - Write and edit the source S only with your harness's file write/edit tools.
 - Never create or change S or R/main.ts with shell commands: cp, mv, sed, awk, perl, tee, redirection, heredocs, scripts, formatters, minifiers or git checkout. To undo a change, edit the file back with your edit tool.
 - Never re-type code from sheet.mjs, plain-eval, the starter, this prompt or any tool output. Implement §2's rules in your own structure.
-- Only `makefun compress` writes R/main.ts on route P (§4). Run it after your last edit of S and never edit its output.
+- Only your file-write tool writes R/main.ts (§4). On the packed route, write the packed output with the file-write tool in the recorded session; never let a script or shell command write it.
 - Never fetch, read or run other entrants' code. Never bring any code into R.
 - Create no instruction files (GEMINI.md, AGENTS.md, rules, skills).
 - Never read, print, copy or commit the wallet keypair file. Never change git config, force-push or skip hooks.
@@ -173,8 +170,7 @@ The evidence:
   - Start each formula with `parse(1)`.
   - `)` and `,` end the loop.
 - Reading a reference evaluates that cell (§2.5 cell rule), which may recursively evaluate another formula with its own token array and position. Never share them through globals.
-- Function calls: evaluate every argument left to right, then call the function with the values. This applies to IF as well.
-  - Eager IF is exact here, because its discarded branch changes nothing: its value is dropped, and a cycle cell read there gets the same #CIRC! whoever reads it first.
+- Function calls: evaluate every argument left to right, then call the function with the values. IF is the exception: IF is lazy — evaluate the condition first, then evaluate only the chosen branch. Non-lazy IF breaks about 30% of instances (measured): the discarded branch may hold an error or a cycle read that must never happen.
   - Unknown functions' arguments are only numbers, so evaluating them changes nothing either.
 - A reference's value is the cell's value. A range's value is an array of its rows (top to bottom), each row an array of its cells' values (left to right). Producing it evaluates every cell in the range.
 - Cell rule (memo and cycles; sheet 187–233, 244–251):
@@ -364,7 +360,7 @@ With D1:D5 holding 12, '7, FALSE, blank, 3:
   - one key scan for VLOOKUP and MATCH (exact and approximate);
   - one date helper for YEAR/MONTH/DAY;
   - one slice helper for LEFT/RIGHT.
-- Do not add try/catch, argument-count checks, or code for anything marked "never".
+- Add a crash guard: wrap each instance's whole evaluation in an outer try/catch that writes 0 for that instance and continues with the next (a separate inner catch handles sheet errors). Range reads must never throw. Do not add argument-count checks, or code for anything marked "never".
 - TypeScript stripping parses `a<b>(c)` as a generic call. Never write `<`…`>` directly before `(`.
 
 ## 4. Size
@@ -377,23 +373,17 @@ With D1:D5 holding 12, '7, FALSE, blank, 3:
   - main.ts.
 - No README, no package.json, no .gitignore, and no .makefun/owner.json: Poorya0128 is linked to the make.fun account, so no claim file is needed.
 
-### 4.2 Route P (primary): S → `makefun compress` → R/main.ts
-- RULES (thinking_reproduces) count a compress-packed entrypoint as the source it was packed from, and bundle uploads that source beside the sessions. S therefore stays outside R and costs 0 bytes.
-- At M0, read `node K/cli/makefun.mjs compress --help` and `node K/cli/makefun.mjs bundle --help`. Record in H/notes.md:
-  - the exact command (expected form: `node K/cli/makefun.mjs compress <source> --out <entry>`);
-  - the packed format: algorithm, encoding and how the stub runs the code (eval, Function, vm or other);
-  - whether compress minifies;
-  - the fixed overhead, measured by packing a one-line file;
-  - whether the packed code runs in strict or sloppy mode, and whether `require` is visible to it;
-  - how bundle finds the source: a flag, or a record that compress leaves.
-- If bundle cannot take a source kept outside R, stop and ask.
+### 4.2 Route P (primary): S → your own packer → R/main.ts, written by your file-write tool
+- `makefun compress` does not pack main.ts (Python only, verified). Pack S yourself: Brotli-11 + a valid-UTF-8 encoding (Base93 ≈1.224×, Base122 ≈1.143×, Base128 ≈1.156× the Brotli size). Raw bytes are forbidden (not UTF-8 → 0% authored → rejected).
+- The packed main.ts counts as authored only where your own write/edit tool messages carry its lines. Write the packed file with the file-write tool in the recorded session; never let a packer script or shell command write it to disk.
+- At M0, record in H/notes.md: the loader form (eval, Function, vm or other), the encoding, the fixed loader overhead measured by packing a one-line file, and whether `require` is visible to the packed code (if not, use `process.getBuiltinModule('fs')`).
 - Rules for this route:
-  - Run compress yourself, through your shell tool, after every edit of S that you want to ship.
-  - Never edit R/main.ts.
-  - The shipped R/main.ts must be byte for byte what compress makes from the final S. Run compress last, after the final edit of S.
+  - Pack after every edit of S that you want to ship, and write the packed output with the file-write tool.
+  - Never edit the packed payload by hand.
+  - The shipped R/main.ts must be byte for byte what your packer makes from the final S. Pack last, after the final edit of S.
 
 ### 4.3 Route R (fallback)
-Write R/main.ts directly with your file tools (the golfed S, written by you). Use route R only if compress fails, or if bytes(S) ≤ bytes(packed output).
+Write R/main.ts directly with your file tools (the golfed S, written by you). Use route R only if packing fails, or if bytes(S) ≤ bytes(packed output).
 
 ### 4.4 Choosing the route
 - Ship whichever route gives the smaller size_bytes. If they are equal, use route R.
@@ -412,17 +402,17 @@ Write R/main.ts directly with your file tools (the golfed S, written by you). Us
 | Functions | 860 |
 | **Total** | **≈2,400** |
 
-Brotli-class compression of dense JS typically gives 0.55–0.65 of the raw size. The packed size_bytes is therefore expected at about 1,400–2,100, depending on compress's format.
+Brotli-class compression of dense JS typically gives 0.55–0.65 of the raw size; with a valid-UTF-8 encoding on top, expect packed size_bytes at roughly 0.65–0.8 of the raw size. Reaching under 1,000 needs both a leaner S than this budget and a dense encoding — treat this budget as a ceiling to beat, not a target.
 
 ### 4.6 Targets
 - M5: any build that is clean on the full test.
-- Goal: S ≤ 2,500 bytes and size_bytes ≤ 2,000.
-- Stretch: S ≤ 2,200 bytes and size_bytes ≤ 1,700.
+- Goal: size_bytes < 1,000. (Live field on 2026-12-03: rank 1 is 892 bytes, the rank-50 prize cutoff is 1,127 bytes. Anything at or above ~1,127 wins nothing on the practice board; the hidden set still scores first.)
+- Stretch: size_bytes ≤ 892 (beat the current leader).
 
 ### 4.7 Golf passes (exact order)
 For each pass:
 1. Apply one kind of change everywhere in S.
-2. Compress (route P) and measure size_bytes.
+2. Pack (route P) and measure size_bytes.
 3. Run the quick test (§5) on the shipped file.
 4. Keep the pass only if the quick test is clean and size_bytes dropped. Otherwise undo it with your file-edit tool.
 
@@ -524,8 +514,8 @@ Write §5. Validate it:
 ### M2 First build
 Write S. Grade it unpacked from the scratch dir H/bot, which holds copies of S (as main.ts) and of K/starter/LICENSE. If grade-local needs a git repo there, run `git init` in it and commit. H/bot is never submitted. Iterate until grade-local scores 1000000 and the quick test is clean.
 
-### M3 Compress
-Compress S into R/main.ts. Run the quick test and grade-local on R. Record bytes(S) and bytes(R/main.ts) in H/notes.md.
+### M3 Pack
+Pack S into R/main.ts with your own packer, writing it with the file-write tool. Run the quick test and grade-local on R. Record bytes(S) and bytes(R/main.ts) in H/notes.md.
 
 ### M4 Full test
 The full test must be clean.
@@ -537,13 +527,13 @@ Run §7, then §8. This submission is insurance, and it checks the whole pipelin
 Run the quick test after each pass, and the full test after every 3 kept passes. Golf until the stop rule in §4.7.
 
 ### M7 Final, by 2026-12-03T20:00Z
-1. Make sure the last action on S is followed by a compress run.
+1. Make sure the last action on S is followed by a pack run.
 2. Run the full test on the exact R/main.ts.
 3. Run §7, commit, push, and submit (§8).
 4. Run `status` until the entry is graded and every check passes. If it is refused, follow the printed fix and resubmit before 2026-12-03T22:00:00Z.
 
 ## 7. Before every submission
-1. Route P: R/main.ts equals a fresh compress of the current S. Compress to a temp file outside R, then `cmp` the two.
+1. Route P: R/main.ts equals a fresh pack of the current S. Pack to a temp file outside R, then `cmp` the two.
 2. The full test is clean, and both runs are byte-identical.
 3. grade-local on R prints score 1000000, with every execution far under 20 s.
 4. size.mjs shows a cap total ≤ 8,192; record size_bytes in H/notes.md. R contains only LICENSE (byte-identical to K/starter/LICENSE) and main.ts.
@@ -560,7 +550,7 @@ Leave out `--redact` if the person answered "none". Add only what bundle asks fo
 - `--harness`, `--harness-version`, `--provider`, `--model`, `--effort`: only for values bundle cannot read from the log, always with true values. Never use placeholders. Use `--effort default` if the harness ran at its default level.
 - `--instructions none`: only if bundle asks and no instruction file exists.
 - `--prompt-origin typed`: only if bundle asks. The person typed the opening message of this session.
-- The compress-source option: if bundle needs one (§4.2).
+- The packed main.ts needs no source option: its lines are carried by your write/edit messages (§4.2).
 - MCP servers: bundle records every MCP server the session used. Never hide one. If bundle asks about a server it cannot describe, stop and ask.
 
 Never use `--redact-secret`, never pass more than three `--redact` terms, never redact the system prompt beyond personal details, and never upload an edited or rebuilt session. Bundle again before every submission, right before it.
@@ -587,7 +577,7 @@ At most 4 submissions: M5, at most 2 during golf (only after a size drop of at l
 - git refuses to commit because no identity is set (never change git config yourself);
 - bundle finds no session and no `--session <file>` works, or asks for anything §8 does not cover;
 - the system prompt is neither in-session nor visible to you;
-- compress needs its source inside R, or bundle cannot take the source;
+- bundle cannot take the session that wrote the packed main.ts;
 - docker is missing and grade-local offers no other driver;
 - a failure cannot be explained from sheet.mjs (save it, report it, and never special-case it);
 - check or status reports a failure whose printed fix you cannot apply.
@@ -595,7 +585,7 @@ At most 4 submissions: M5, at most 2 during golf (only after a size drop of at l
 ### Fallbacks
 - `require('fs')` fails in the shipped file: use `process.getBuiltinModule('fs')`. If both fail on route R: use a static import of `node:fs`.
 - TypeScript stripping rejects a construct on route R: rewrite that construct and re-test.
-- compress output is not smaller than S, or compress fails: route R (§4.3).
+- packed output is not smaller than S, or packing fails: route R (§4.3).
 - Over the cap (not expected at about 2 KB): continue §4.7. Never drop a §2 rule.
 - x**y gives a mismatch: use Math.pow.
 - Implicit globals throw: undo G4.
