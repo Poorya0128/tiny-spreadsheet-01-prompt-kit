@@ -1,6 +1,6 @@
 # BUILD: make.fun bounty tiny-spreadsheet-01-run-20261201
 
-Read the whole prompt before your first action. Every decision is made for you here; do not improvise. If something is unclear, or a step fails in a way this prompt does not cover, stop and ask the person. Never guess. §9 lists every stop rule.
+Read the whole prompt before your first action. The hard constraints (§0, §2's behaviour, the authorship gate, the defense layers, §7's pre-submission gates, §9's stop rules) are fixed — never violate them. Everything else is yours: execution order, architecture details, golf sequence, and compression method. Use your judgement; measure, keep what wins, drop what doesn't. If a hard fact is unclear, or a step fails in a way this prompt does not cover, stop and ask the person. Never guess on a hard constraint.
 
 ## 0. Mission and hard facts
 
@@ -75,6 +75,7 @@ Read the whole prompt before your first action. Every decision is made for you h
 - H = `~/workspace/makefun-spreadsheet/harness`: harness, notes and scratch. Never in the repo.
 - S = `H/src/entry.ts`: the source you write. It is outside the repo and costs 0 bytes.
 - R = `~/workspace/makefun-spreadsheet/entry`: the entry repository.
+- On Kiro or any other sandbox, set K, H, S and R to the equivalent paths in your environment first; the rest of this prompt uses only these four roots. (In the Kiro sandbox used for this bounty: kit under /projects/sandbox/work/, repo at /projects/sandbox/repo.)
 - Kit files: CLI `K/cli/makefun.mjs`; practice `K/practice/input/i001…i010/workbook.txt` and `K/practice/reference/`; starter `K/starter/main.ts` and `K/starter/LICENSE`; baseline under `K/baselines/plain-eval/` or `K/baseline/plain-eval/` (find it with `ls K`).
 
 ### 1.2 Hash checks
@@ -163,7 +164,8 @@ The evidence:
 - No text value contains `"`, `\`, a control character or a non-ASCII character.
 - Never: a formula whose value is blank (the blank→0 rule at sheet 249/252 never fires); a stored number that is NaN or ±Infinity.
 
-### 2.5 Evaluation model (use exactly this)
+### 2.5 Evaluation model (behaviour fixed; architecture yours)
+- The cell rule below (memo, cycles, #CIRC!) is behaviour and is fixed. The parsing/evaluation structure is yours: evaluate-while-parsing, closure trees, eval-transpile and bytecode VMs have all passed the full test. Whatever you choose must keep IF lazy and reproduce every rule in §2.6–§2.8 exactly.
 - Evaluate each formula while parsing it, without building a tree. Each formula evaluation has its own token array and position.
 - Precedence climbing:
   - `parse(p)`: take an operand. While the next token is a binary operator whose level is ≥ p, consume it, set b = `parse(level+1)`, and combine with the operator rule (§2.7). Return the result.
@@ -335,7 +337,8 @@ With D1:D5 holding 12, '7, FALSE, blank, 3:
 | `AVERAGE(D1:D5)` | 7.5 |
 | `CONCAT(D1:D5)` | "127FALSE3" |
 
-## 3. Program layout (follow it)
+## 3. Program layout (recommended — restructure freely)
+This layout is a proven starting point, not a mandate. Restructure, merge or split parts as you like, as long as §2's behaviour, the defense layers (crash guard, lazy IF, range reads never throw) and the test gates hold.
 - S is one plain-JS file with no `import` statements.
   - Get fs with `require('fs')`. If that fails in the shipped main.ts (code run by a packer may not see `require`), use `process.getBuiltinModule('fs')`. If both fail (route R only), use a static `import` of `node:fs`.
 - Main loop: for each name in `readdirSync('/input')`, in any order (output does not depend on it):
@@ -374,7 +377,7 @@ With D1:D5 holding 12, '7, FALSE, blank, 3:
 - No README, no package.json, no .gitignore, and no .makefun/owner.json: Poorya0128 is linked to the make.fun account, so no claim file is needed.
 
 ### 4.2 Route P (primary): S → your own packer → R/main.ts, written by your file-write tool
-- `makefun compress` does not pack main.ts (Python only, verified). Pack S yourself: Brotli-11 + a valid-UTF-8 encoding (Base93 ≈1.224×, Base122 ≈1.143×, Base128 ≈1.156× the Brotli size). Raw bytes are forbidden (not UTF-8 → 0% authored → rejected).
+- `makefun compress` does not pack main.ts (Python only, verified). Pack S yourself, with any method whose decompressor runs on the grader's Node 22 stdlib: Brotli-11, DEFLATE, or zstd (experimental in Node ≥22.15 — verify it exists on the grader's exact Node 22.23.4 before relying on it), plus a valid-UTF-8 encoding (Base93 ≈1.224×, Base122 ≈1.143×, Base128 ≈1.156× the compressed size). A hand-written micro-decompressor is allowed if the total (loader + payload) wins. Raw bytes are forbidden (not UTF-8 → 0% authored → rejected). Loader bytes count toward size_bytes — measure the total, not just the payload.
 - The packed main.ts counts as authored only where your own write/edit tool messages carry its lines. Write the packed file with the file-write tool in the recorded session; never let a packer script or shell command write it to disk.
 - At M0, record in H/notes.md: the loader form (eval, Function, vm or other), the encoding, the fixed loader overhead measured by packing a one-line file, and whether `require` is visible to the packed code (if not, use `process.getBuiltinModule('fs')`).
 - Rules for this route:
@@ -409,8 +412,8 @@ Brotli-class compression of dense JS typically gives 0.55–0.65 of the raw size
 - Goal: size_bytes < 1,000. (Live field on 2026-12-03: rank 1 is 892 bytes, the rank-50 prize cutoff is 1,127 bytes. Anything at or above ~1,127 wins nothing on the practice board; the hidden set still scores first.)
 - Stretch: size_bytes ≤ 892 (beat the current leader).
 
-### 4.7 Golf passes (exact order)
-For each pass:
+### 4.7 Golf passes (menu — any order)
+Apply these in any order, repeat them, and skip any that stop paying. For each change:
 1. Apply one kind of change everywhere in S.
 2. Pack (route P) and measure size_bytes.
 3. Run the quick test (§5) on the shipped file.
@@ -492,6 +495,7 @@ Generating one instance takes about 5 ms (4.7 ms measured), so the full test cos
 - If grade-local reports a failing practice instance, add it to H/regress using the key from K/practice/reference (read its format first).
 
 ## 6. Milestones
+Milestone order and timing are flexible; the gates inside them (§5 tests, §7) are not. Skip or merge steps that your measurements make pointless, and record what you changed in H/notes.md.
 grade-local runs from K: `node cli/makefun.mjs grade-local --kit . --bot <dir> --driver docker`. It must print score 1000000; note each execution's wall time.
 
 ### M0 Setup (target: within 1 hour)
